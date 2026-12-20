@@ -5,6 +5,7 @@ on:
     branches:
       - master
       - jni-mt
+      - feat/whisper-segment-timestamps
     paths:
       - '.github/workflows/android.yaml'
       - 'cmake/**'
