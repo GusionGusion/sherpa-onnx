@@ -766,96 +766,331 @@ JNIEXPORT jobject JNICALL
 Java_com_k2fsa_sherpa_onnx_OfflineRecognizer_getResult(JNIEnv *env,
                                                        jobject /*obj*/,
                                                        jlong streamPtr) {
+  if (streamPtr == 0) {
+    SHERPA_ONNX_LOGE("OfflineStream pointer is null");
+    return nullptr;
+  }
+
   auto stream = reinterpret_cast<sherpa_onnx::OfflineStream *>(streamPtr);
   sherpa_onnx::OfflineRecognitionResult result = stream->GetResult();
 
-  // 2. Find the Java class and constructor
+  // Whisper segment fields must stay aligned for consumers to map text to time.
+  if (result.segment_timestamps.size() != result.segment_durations.size() ||
+      result.segment_timestamps.size() != result.segment_texts.size()) {
+    SHERPA_ONNX_LOGE("Whisper segment result arrays have different sizes");
+    return nullptr;
+  }
+
   jclass cls = env->FindClass("com/k2fsa/sherpa/onnx/OfflineRecognizerResult");
-  if (cls == nullptr) {
+  if (cls == nullptr || env->ExceptionCheck()) {
     SHERPA_ONNX_LOGE("Failed to find class OfflineRecognizerResult");
     return nullptr;
   }
-  jmethodID ctor =
-      env->GetMethodID(cls, "<init>",
-                       "(Ljava/lang/String;[Ljava/lang/String;[FLjava/lang/"
-                       "String;Ljava/lang/String;Ljava/lang/String;[F[I[F[F[Ljava/lang/String;)V");
+
+  jmethodID ctor = env->GetMethodID(
+      cls, "<init>",
+      "(Ljava/lang/String;[Ljava/lang/String;[FLjava/lang/"
+      "String;Ljava/lang/String;Ljava/lang/String;[F[I[F[F[Ljava/lang/String;)V");
+  if (ctor == nullptr || env->ExceptionCheck()) {
+    SHERPA_ONNX_LOGE("Failed to find OfflineRecognizerResult constructor");
+    env->DeleteLocalRef(cls);
+    return nullptr;
+  }
+
   jstring jtext = SafeNewStringUTF(env, result.text);
+  if (jtext == nullptr || env->ExceptionCheck()) {
+    env->DeleteLocalRef(cls);
+    return nullptr;
+  }
 
   jclass string_cls = env->FindClass("java/lang/String");
+  if (string_cls == nullptr || env->ExceptionCheck()) {
+    env->DeleteLocalRef(jtext);
+    env->DeleteLocalRef(cls);
+    return nullptr;
+  }
+
   jobjectArray jtokens =
       env->NewObjectArray(result.tokens.size(), string_cls, nullptr);
-  env->DeleteLocalRef(string_cls);
+  if (jtokens == nullptr || env->ExceptionCheck()) {
+    env->DeleteLocalRef(string_cls);
+    env->DeleteLocalRef(jtext);
+    env->DeleteLocalRef(cls);
+    return nullptr;
+  }
 
   for (size_t i = 0; i < result.tokens.size(); ++i) {
     jstring token_str = SafeNewStringUTF(env, result.tokens[i]);
+    if (token_str == nullptr || env->ExceptionCheck()) {
+      env->DeleteLocalRef(string_cls);
+      env->DeleteLocalRef(jtokens);
+      env->DeleteLocalRef(jtext);
+      env->DeleteLocalRef(cls);
+      return nullptr;
+    }
     env->SetObjectArrayElement(jtokens, i, token_str);
     env->DeleteLocalRef(token_str);
+    if (env->ExceptionCheck()) {
+      env->DeleteLocalRef(string_cls);
+      env->DeleteLocalRef(jtokens);
+      env->DeleteLocalRef(jtext);
+      env->DeleteLocalRef(cls);
+      return nullptr;
+    }
   }
+  env->DeleteLocalRef(string_cls);
 
   jfloatArray jtimestamps = env->NewFloatArray(result.timestamps.size());
-  env->SetFloatArrayRegion(jtimestamps, 0, result.timestamps.size(),
-                           result.timestamps.data());
+  if (jtimestamps == nullptr || env->ExceptionCheck()) {
+    env->DeleteLocalRef(jtokens);
+    env->DeleteLocalRef(jtext);
+    env->DeleteLocalRef(cls);
+    return nullptr;
+  }
+  if (!result.timestamps.empty()) {
+    env->SetFloatArrayRegion(jtimestamps, 0, result.timestamps.size(),
+                             result.timestamps.data());
+    if (env->ExceptionCheck()) {
+      env->DeleteLocalRef(jtimestamps);
+      env->DeleteLocalRef(jtokens);
+      env->DeleteLocalRef(jtext);
+      env->DeleteLocalRef(cls);
+      return nullptr;
+    }
+  }
 
   jstring jlang = SafeNewStringUTF(env, result.lang);
   jstring jemotion = SafeNewStringUTF(env, result.emotion);
   jstring jevent = SafeNewStringUTF(env, result.event);
+  if (jlang == nullptr || jemotion == nullptr || jevent == nullptr ||
+      env->ExceptionCheck()) {
+    if (jlang != nullptr) env->DeleteLocalRef(jlang);
+    if (jemotion != nullptr) env->DeleteLocalRef(jemotion);
+    if (jevent != nullptr) env->DeleteLocalRef(jevent);
+    env->DeleteLocalRef(jtimestamps);
+    env->DeleteLocalRef(jtokens);
+    env->DeleteLocalRef(jtext);
+    env->DeleteLocalRef(cls);
+    return nullptr;
+  }
 
   jfloatArray jdurations = env->NewFloatArray(result.durations.size());
-  env->SetFloatArrayRegion(jdurations, 0, result.durations.size(),
-                           result.durations.data());
+  if (jdurations == nullptr || env->ExceptionCheck()) {
+    env->DeleteLocalRef(jevent);
+    env->DeleteLocalRef(jemotion);
+    env->DeleteLocalRef(jlang);
+    env->DeleteLocalRef(jtimestamps);
+    env->DeleteLocalRef(jtokens);
+    env->DeleteLocalRef(jtext);
+    env->DeleteLocalRef(cls);
+    return nullptr;
+  }
+  if (!result.durations.empty()) {
+    env->SetFloatArrayRegion(jdurations, 0, result.durations.size(),
+                             result.durations.data());
+    if (env->ExceptionCheck()) {
+      env->DeleteLocalRef(jdurations);
+      env->DeleteLocalRef(jevent);
+      env->DeleteLocalRef(jemotion);
+      env->DeleteLocalRef(jlang);
+      env->DeleteLocalRef(jtimestamps);
+      env->DeleteLocalRef(jtokens);
+      env->DeleteLocalRef(jtext);
+      env->DeleteLocalRef(cls);
+      return nullptr;
+    }
+  }
 
   jintArray jwords = env->NewIntArray(result.words.size());
+  if (jwords == nullptr || env->ExceptionCheck()) {
+    env->DeleteLocalRef(jdurations);
+    env->DeleteLocalRef(jevent);
+    env->DeleteLocalRef(jemotion);
+    env->DeleteLocalRef(jlang);
+    env->DeleteLocalRef(jtimestamps);
+    env->DeleteLocalRef(jtokens);
+    env->DeleteLocalRef(jtext);
+    env->DeleteLocalRef(cls);
+    return nullptr;
+  }
   if (!result.words.empty()) {
     env->SetIntArrayRegion(jwords, 0, result.words.size(),
                            result.words.data());
+    if (env->ExceptionCheck()) {
+      env->DeleteLocalRef(jwords);
+      env->DeleteLocalRef(jdurations);
+      env->DeleteLocalRef(jevent);
+      env->DeleteLocalRef(jemotion);
+      env->DeleteLocalRef(jlang);
+      env->DeleteLocalRef(jtimestamps);
+      env->DeleteLocalRef(jtokens);
+      env->DeleteLocalRef(jtext);
+      env->DeleteLocalRef(cls);
+      return nullptr;
+    }
   }
 
   jfloatArray jsegment_timestamps =
       env->NewFloatArray(result.segment_timestamps.size());
+  if (jsegment_timestamps == nullptr || env->ExceptionCheck()) {
+    env->DeleteLocalRef(jwords);
+    env->DeleteLocalRef(jdurations);
+    env->DeleteLocalRef(jevent);
+    env->DeleteLocalRef(jemotion);
+    env->DeleteLocalRef(jlang);
+    env->DeleteLocalRef(jtimestamps);
+    env->DeleteLocalRef(jtokens);
+    env->DeleteLocalRef(jtext);
+    env->DeleteLocalRef(cls);
+    return nullptr;
+  }
   if (!result.segment_timestamps.empty()) {
     env->SetFloatArrayRegion(jsegment_timestamps, 0,
                              result.segment_timestamps.size(),
                              result.segment_timestamps.data());
+    if (env->ExceptionCheck()) {
+      env->DeleteLocalRef(jsegment_timestamps);
+      env->DeleteLocalRef(jwords);
+      env->DeleteLocalRef(jdurations);
+      env->DeleteLocalRef(jevent);
+      env->DeleteLocalRef(jemotion);
+      env->DeleteLocalRef(jlang);
+      env->DeleteLocalRef(jtimestamps);
+      env->DeleteLocalRef(jtokens);
+      env->DeleteLocalRef(jtext);
+      env->DeleteLocalRef(cls);
+      return nullptr;
+    }
   }
 
   jfloatArray jsegment_durations =
       env->NewFloatArray(result.segment_durations.size());
+  if (jsegment_durations == nullptr || env->ExceptionCheck()) {
+    env->DeleteLocalRef(jsegment_timestamps);
+    env->DeleteLocalRef(jwords);
+    env->DeleteLocalRef(jdurations);
+    env->DeleteLocalRef(jevent);
+    env->DeleteLocalRef(jemotion);
+    env->DeleteLocalRef(jlang);
+    env->DeleteLocalRef(jtimestamps);
+    env->DeleteLocalRef(jtokens);
+    env->DeleteLocalRef(jtext);
+    env->DeleteLocalRef(cls);
+    return nullptr;
+  }
   if (!result.segment_durations.empty()) {
     env->SetFloatArrayRegion(jsegment_durations, 0,
                              result.segment_durations.size(),
                              result.segment_durations.data());
+    if (env->ExceptionCheck()) {
+      env->DeleteLocalRef(jsegment_durations);
+      env->DeleteLocalRef(jsegment_timestamps);
+      env->DeleteLocalRef(jwords);
+      env->DeleteLocalRef(jdurations);
+      env->DeleteLocalRef(jevent);
+      env->DeleteLocalRef(jemotion);
+      env->DeleteLocalRef(jlang);
+      env->DeleteLocalRef(jtimestamps);
+      env->DeleteLocalRef(jtokens);
+      env->DeleteLocalRef(jtext);
+      env->DeleteLocalRef(cls);
+      return nullptr;
+    }
   }
 
   jclass segment_string_cls = env->FindClass("java/lang/String");
+  if (segment_string_cls == nullptr || env->ExceptionCheck()) {
+    env->DeleteLocalRef(jsegment_durations);
+    env->DeleteLocalRef(jsegment_timestamps);
+    env->DeleteLocalRef(jwords);
+    env->DeleteLocalRef(jdurations);
+    env->DeleteLocalRef(jevent);
+    env->DeleteLocalRef(jemotion);
+    env->DeleteLocalRef(jlang);
+    env->DeleteLocalRef(jtimestamps);
+    env->DeleteLocalRef(jtokens);
+    env->DeleteLocalRef(jtext);
+    env->DeleteLocalRef(cls);
+    return nullptr;
+  }
+
   jobjectArray jsegment_texts =
       env->NewObjectArray(result.segment_texts.size(), segment_string_cls,
                           nullptr);
+  env->DeleteLocalRef(segment_string_cls);
+  if (jsegment_texts == nullptr || env->ExceptionCheck()) {
+    env->DeleteLocalRef(jsegment_durations);
+    env->DeleteLocalRef(jsegment_timestamps);
+    env->DeleteLocalRef(jwords);
+    env->DeleteLocalRef(jdurations);
+    env->DeleteLocalRef(jevent);
+    env->DeleteLocalRef(jemotion);
+    env->DeleteLocalRef(jlang);
+    env->DeleteLocalRef(jtimestamps);
+    env->DeleteLocalRef(jtokens);
+    env->DeleteLocalRef(jtext);
+    env->DeleteLocalRef(cls);
+    return nullptr;
+  }
+
   for (size_t i = 0; i < result.segment_texts.size(); ++i) {
     jstring segment_text = SafeNewStringUTF(env, result.segment_texts[i]);
+    if (segment_text == nullptr || env->ExceptionCheck()) {
+      env->DeleteLocalRef(jsegment_texts);
+      env->DeleteLocalRef(jsegment_durations);
+      env->DeleteLocalRef(jsegment_timestamps);
+      env->DeleteLocalRef(jwords);
+      env->DeleteLocalRef(jdurations);
+      env->DeleteLocalRef(jevent);
+      env->DeleteLocalRef(jemotion);
+      env->DeleteLocalRef(jlang);
+      env->DeleteLocalRef(jtimestamps);
+      env->DeleteLocalRef(jtokens);
+      env->DeleteLocalRef(jtext);
+      env->DeleteLocalRef(cls);
+      return nullptr;
+    }
     env->SetObjectArrayElement(jsegment_texts, i, segment_text);
     env->DeleteLocalRef(segment_text);
+    if (env->ExceptionCheck()) {
+      env->DeleteLocalRef(jsegment_texts);
+      env->DeleteLocalRef(jsegment_durations);
+      env->DeleteLocalRef(jsegment_timestamps);
+      env->DeleteLocalRef(jwords);
+      env->DeleteLocalRef(jdurations);
+      env->DeleteLocalRef(jevent);
+      env->DeleteLocalRef(jemotion);
+      env->DeleteLocalRef(jlang);
+      env->DeleteLocalRef(jtimestamps);
+      env->DeleteLocalRef(jtokens);
+      env->DeleteLocalRef(jtext);
+      env->DeleteLocalRef(cls);
+      return nullptr;
+    }
   }
-  env->DeleteLocalRef(segment_string_cls);
 
   jobject jresult = env->NewObject(
       cls, ctor, jtext, jtokens, jtimestamps, jlang, jemotion, jevent,
       jdurations, jwords, jsegment_timestamps, jsegment_durations,
       jsegment_texts);
 
-  env->DeleteLocalRef(jtext);
-  env->DeleteLocalRef(jtokens);
-  env->DeleteLocalRef(jtimestamps);
-  env->DeleteLocalRef(jlang);
-  env->DeleteLocalRef(jemotion);
-  env->DeleteLocalRef(jevent);
-  env->DeleteLocalRef(jdurations);
-  env->DeleteLocalRef(jwords);
-  env->DeleteLocalRef(jsegment_timestamps);
-  env->DeleteLocalRef(jsegment_durations);
   env->DeleteLocalRef(jsegment_texts);
+  env->DeleteLocalRef(jsegment_durations);
+  env->DeleteLocalRef(jsegment_timestamps);
+  env->DeleteLocalRef(jwords);
+  env->DeleteLocalRef(jdurations);
+  env->DeleteLocalRef(jevent);
+  env->DeleteLocalRef(jemotion);
+  env->DeleteLocalRef(jlang);
+  env->DeleteLocalRef(jtimestamps);
+  env->DeleteLocalRef(jtokens);
+  env->DeleteLocalRef(jtext);
   env->DeleteLocalRef(cls);
 
-  return jresult;  // returned object is safe
+  if (env->ExceptionCheck()) {
+    return nullptr;
+  }
+  return jresult;
 }
 
 SHERPA_ONNX_EXTERN_C
