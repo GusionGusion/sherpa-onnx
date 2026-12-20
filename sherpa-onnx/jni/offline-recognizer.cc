@@ -778,7 +778,7 @@ Java_com_k2fsa_sherpa_onnx_OfflineRecognizer_getResult(JNIEnv *env,
   jmethodID ctor =
       env->GetMethodID(cls, "<init>",
                        "(Ljava/lang/String;[Ljava/lang/String;[FLjava/lang/"
-                       "String;Ljava/lang/String;Ljava/lang/String;[F[I)V");
+                       "String;Ljava/lang/String;Ljava/lang/String;[F[I[F[F[Ljava/lang/String;)V");
   jstring jtext = SafeNewStringUTF(env, result.text);
 
   jclass string_cls = env->FindClass("java/lang/String");
@@ -810,8 +810,37 @@ Java_com_k2fsa_sherpa_onnx_OfflineRecognizer_getResult(JNIEnv *env,
                            result.words.data());
   }
 
-  jobject jresult = env->NewObject(cls, ctor, jtext, jtokens, jtimestamps,
-                                   jlang, jemotion, jevent, jdurations, jwords);
+  jfloatArray jsegment_timestamps =
+      env->NewFloatArray(result.segment_timestamps.size());
+  if (!result.segment_timestamps.empty()) {
+    env->SetFloatArrayRegion(jsegment_timestamps, 0,
+                             result.segment_timestamps.size(),
+                             result.segment_timestamps.data());
+  }
+
+  jfloatArray jsegment_durations =
+      env->NewFloatArray(result.segment_durations.size());
+  if (!result.segment_durations.empty()) {
+    env->SetFloatArrayRegion(jsegment_durations, 0,
+                             result.segment_durations.size(),
+                             result.segment_durations.data());
+  }
+
+  jobjectArray jsegment_texts =
+      env->NewObjectArray(result.segment_texts.size(),
+                          env->FindClass("java/lang/String"), nullptr);
+  jclass segment_string_cls = env->FindClass("java/lang/String");
+  for (size_t i = 0; i < result.segment_texts.size(); ++i) {
+    jstring segment_text = SafeNewStringUTF(env, result.segment_texts[i]);
+    env->SetObjectArrayElement(jsegment_texts, i, segment_text);
+    env->DeleteLocalRef(segment_text);
+  }
+  env->DeleteLocalRef(segment_string_cls);
+
+  jobject jresult = env->NewObject(
+      cls, ctor, jtext, jtokens, jtimestamps, jlang, jemotion, jevent,
+      jdurations, jwords, jsegment_timestamps, jsegment_durations,
+      jsegment_texts);
 
   env->DeleteLocalRef(jtext);
   env->DeleteLocalRef(jtokens);
@@ -821,6 +850,9 @@ Java_com_k2fsa_sherpa_onnx_OfflineRecognizer_getResult(JNIEnv *env,
   env->DeleteLocalRef(jevent);
   env->DeleteLocalRef(jdurations);
   env->DeleteLocalRef(jwords);
+  env->DeleteLocalRef(jsegment_timestamps);
+  env->DeleteLocalRef(jsegment_durations);
+  env->DeleteLocalRef(jsegment_texts);
   env->DeleteLocalRef(cls);
 
   return jresult;  // returned object is safe
