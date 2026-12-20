@@ -826,10 +826,10 @@ Java_com_k2fsa_sherpa_onnx_OfflineRecognizer_getResult(JNIEnv *env,
                              result.segment_durations.data());
   }
 
-  jobjectArray jsegment_texts =
-      env->NewObjectArray(result.segment_texts.size(),
-                          env->FindClass("java/lang/String"), nullptr);
   jclass segment_string_cls = env->FindClass("java/lang/String");
+  jobjectArray jsegment_texts =
+      env->NewObjectArray(result.segment_texts.size(), segment_string_cls,
+                          nullptr);
   for (size_t i = 0; i < result.segment_texts.size(); ++i) {
     jstring segment_text = SafeNewStringUTF(env, result.segment_texts[i]);
     env->SetObjectArrayElement(jsegment_texts, i, segment_text);
