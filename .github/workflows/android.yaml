@@ -5,6 +5,7 @@ on:
     branches:
       - master
       - jni-mt
+      - feat/whisper-segment-timestamps
     paths:
       - '.github/workflows/android.yaml'
       - 'cmake/**'
@@ -16,6 +17,19 @@ on:
       - 'build-android*.sh'
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+*'
+
+  pull_request:
+    branches:
+      - master
+    paths:
+      - '.github/workflows/android.yaml'
+      - 'cmake/**'
+      - 'sherpa-onnx/csrc/*.h'
+      - 'sherpa-onnx/csrc/*.cc'
+      - 'sherpa-onnx/jni/*'
+      - 'sherpa-onnx/kotlin-api/**'
+      - 'android/SherpaOnnxAar/**'
+      - 'build-android*.sh'
 
   workflow_dispatch:
 
