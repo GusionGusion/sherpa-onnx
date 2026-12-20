@@ -16,6 +16,11 @@ data class OfflineRecognizerResult(
     // The decoded word IDs. Empty for greedy search decoding, non-empty when
     // an HLG graph is used, i.e. when ctcFstDecoderConfig.graph is set.
     val words: IntArray = IntArray(0),
+
+    // Segment-level timestamps and text (Whisper with segment timestamps enabled).
+    val segmentTimestamps: FloatArray = FloatArray(0),
+    val segmentDurations: FloatArray = FloatArray(0),
+    val segmentTexts: Array<String> = emptyArray(),
 )
 
 data class OfflineTransducerModelConfig(
