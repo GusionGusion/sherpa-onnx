@@ -1,5 +1,8 @@
 name: android
 
+permissions:
+  contents: write
+
 on:
   push:
     branches:
@@ -190,6 +193,18 @@ jobs:
         with:
           name: sherpa-onnx-android-aar
           path: ./*.aar
+
+      # Publish a durable, version-pinned AAR for downstream Android apps.
+      # This runs only after a successful push build on the fork's master branch.
+      - name: Publish Android AAR release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-v${{ env.SHERPA_ONNX_VERSION }}-${{ github.sha }}
+          name: Android AAR v${{ env.SHERPA_ONNX_VERSION }} (${{ github.sha }})
+          files: ./*.aar
+          fail_on_unmatched_files: true
+          generate_release_notes: false
 
       # https://huggingface.co/docs/hub/spaces-github-actions
       - name: Publish to huggingface
